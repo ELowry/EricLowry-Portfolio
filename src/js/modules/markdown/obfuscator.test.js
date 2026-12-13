@@ -47,21 +47,24 @@ describe('Obfuscator', () => {
 		});
 	});
 
-	describe('obfuscateUnlessBase64', () => {
-		it('should obfuscate plain text', () => {
+	describe('resolveStorageCipher', () => {
+		it('should return plain text as-is if no prefix is found', () => {
 			const text = 'plain text';
-			const result = Obfuscator.obfuscateUnlessBase64(text);
-			expect(result.obfuscated).toBe(Obfuscator.obfuscate(text));
-			expect(result.deobfuscated).toBe(text);
+			const result = Obfuscator.resolveStorageCipher(text);
+			expect(result).toBe(text);
 		});
 
-		it('should decode string if it is already valid Base64 obfuscated text', () => {
+		it('should decode string if it is prefixed with @@ENC@@', () => {
 			const plainText = 'secret message';
-			const obfuscatedText = Obfuscator.obfuscate(plainText);
-			const result = Obfuscator.obfuscateUnlessBase64(obfuscatedText);
+			const obfuscatedText = '@@ENC@@' + Obfuscator.obfuscate(plainText);
+			const result = Obfuscator.resolveStorageCipher(obfuscatedText);
 
-			expect(result.deobfuscated).toBe(plainText);
-			expect(result.obfuscated).toBe(obfuscatedText);
+			expect(result).toBe(plainText);
+		});
+
+		it('should handle empty or null values gracefully', () => {
+			expect(Obfuscator.resolveStorageCipher('')).toBe('');
+			expect(Obfuscator.resolveStorageCipher(null)).toBe(null);
 		});
 	});
 
@@ -169,7 +172,9 @@ describe('Obfuscator', () => {
 			// Create a temporary DOM element to parse the HTML string output
 			const div = document.createElement('div');
 			div.innerHTML = result;
-			const anchor = div.querySelector('a');
+
+			// Specifically target the protected link to bypass the decoy trap
+			const anchor = div.querySelector('.protected-link');
 
 			// Extract and decode the encoded href and text attributes
 			const decodedHref = Obfuscator.deobfuscate(anchor.getAttribute('data-enc'));

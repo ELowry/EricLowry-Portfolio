@@ -53,6 +53,35 @@ export class Obfuscator {
 	}
 
 	/**
+	 * Applies an XOR cipher to a string using a given key.
+	 * @param {string} str - The input string to encode or decode.
+	 * @param {string} key - The cipher key.
+	 * @returns {string} The XOR transformed string.
+	 * @private
+	 */
+	static #xor(str, key) {
+		return str
+			.split('')
+			.map((char, i) =>
+				String.fromCharCode(char.charCodeAt(0) ^ key.charCodeAt(i % key.length))
+			)
+			.join('');
+	}
+
+	/**
+	 * Generates a random alphanumeric key.
+	 * @param {number} [length=4] - The length of the key to generate.
+	 * @returns {string} The generated random key.
+	 * @private
+	 */
+	static #generateKey(length = 4) {
+		const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+		return Array.from({ length }, () => chars[Math.floor(Math.random() * chars.length)]).join(
+			''
+		);
+	}
+
+	/**
 	 * Checks if a string is valid Base64.
 	 * @param {string} string - The string to check.
 	 * @returns {boolean} true if the string is valid Base64, false otherwise.
@@ -150,15 +179,12 @@ export class Obfuscator {
 				 * @returns {string} the rendered HTML for the token.
 				 */
 				renderer(token) {
-					const payload = Obfuscator.#injectEpochToken(token.text.trim());
+					const cleanText = token.text.trim();
+					const rawDecoded = Obfuscator.resolveStorageCipher(cleanText);
+					const payload = Obfuscator.#injectEpochToken(rawDecoded);
+					const encodedPayload = Obfuscator.obfuscate(payload);
 
-					if (Obfuscator.#isBase64(payload)) {
-						return `<span class="${Obfuscator.TARGET_SELECTOR.replace('.', '')}" data-payload="${payload}" data-nosnippet></span>`;
-					}
-					const entityString = Obfuscator.#encodeToEntities(payload);
-					const encodedPayload = Obfuscator.obfuscateUnlessBase64(entityString);
-
-					return `<span class="${Obfuscator.TARGET_SELECTOR.replace('.', '')}" data-payload="${encodedPayload.obfuscated}" data-nosnippet></span>`;
+					return `<span class="${Obfuscator.TARGET_SELECTOR.replace('.', '')}" data-payload="${encodedPayload}" data-nosnippet></span>`;
 				},
 			},
 		];
@@ -166,7 +192,7 @@ export class Obfuscator {
 
 	/**
 	 * Builds a protected HTML anchor link for email or phone contacts.
-	 * @param {string} href - The link href (e.g., mailto: or tel:).
+	 * @param {string} href - The link href.
 	 * @param {string} text - The raw link text.
 	 * @param {string} [title=''] - Optional link title attribute.
 	 * @returns {string} The rendered HTML string for the protected link.
@@ -183,11 +209,11 @@ export class Obfuscator {
 		}
 
 		const isMail = href.startsWith('mailto:');
-		let value = isMail ? href.replace('mailto:', '') : href.replace('tel:', '');
+		const value = isMail ? href.replace('mailto:', '') : href.replace('tel:', '');
 
 		const processField = (input) => {
-			const { deobfuscated } = Obfuscator.obfuscateUnlessBase64(input);
-			const tokenized = Obfuscator.#injectEpochToken(deobfuscated);
+			const rawDecoded = Obfuscator.resolveStorageCipher(input);
+			const tokenized = Obfuscator.#injectEpochToken(rawDecoded);
 			return {
 				decoded: tokenized,
 				encoded: Obfuscator.obfuscate(tokenized),
@@ -212,16 +238,13 @@ export class Obfuscator {
 			isObfuscated = true;
 		}
 
-		return `
-			<a href="#" 
-				class="protected-link" 
-				data-enc="${valueData.encoded}"
-				data-text-enc="${textData.encoded}"
-				data-type="${isMail ? 'mailto' : 'tel'}"
-				${isObfuscated ? 'data-obfuscated-text="true"' : ''}
-				${title ? `title="${escapeHtml(title)}"` : ''}
-				data-nosnippet
-			>${displayText}</a>`;
+		const decoy = isMail
+			? `<a href="mailto:trap@eric-lowry.com" class="sr-only" tabindex="-1" aria-hidden="true">Contact</a>\n`
+			: '';
+		const obfuscatedAttr = isObfuscated ? ' data-obfuscated-text="true"' : '';
+		const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+
+		return `${decoy}<a href="#" class="protected-link" data-enc="${valueData.encoded}" data-text-enc="${textData.encoded}" data-type="${isMail ? 'mailto' : 'tel'}"${obfuscatedAttr}${titleAttr} data-nosnippet>${displayText}</a>`;
 	}
 
 	/**
@@ -247,6 +270,26 @@ export class Obfuscator {
 	}
 
 	/**
+	 * Injects CSS required for rendering unobfuscated contact information via pseudo-elements.
+	 * @private
+	 */
+	static #injectStyles() {
+		if (document.getElementById('obfuscator-styles')) {
+			return;
+		}
+
+		const style = document.createElement('style');
+		style.id = 'obfuscator-styles';
+		style.textContent = `
+			.rendered-contact-email::before { content: attr(data-p1); }
+			.rendered-contact-email::after { content: "@" attr(data-p2); }
+			.rendered-contact-tel::before { content: attr(data-p1); }
+			.rendered-contact-tel::after { content: attr(data-p2); }
+		`;
+		document.head.appendChild(style);
+	}
+
+	/**
 	 * Extracts the decoding logic to be reusable.
 	 * @param {HTMLAnchorElement} link - The anchor element containing the obfuscated data.
 	 * @private
@@ -257,20 +300,51 @@ export class Obfuscator {
 		}
 
 		const encodedHref = link.getAttribute('data-enc');
-		const encodedText = link.getAttribute('data-text-enc');
 		const type = link.getAttribute('data-type') || 'mailto';
+		const encodedText = link.getAttribute('data-text-enc');
 
 		if (encodedHref) {
 			try {
 				const value = Obfuscator.deobfuscate(encodedHref);
 				link.href = `${type}:${value}`;
 
-				if (link.dataset.obfuscatedText === 'true' && encodedText) {
-					link.textContent = Obfuscator.deobfuscate(encodedText);
+				Obfuscator.#injectStyles();
+
+				if (link.dataset.obfuscatedText === 'true') {
+					link.textContent = '';
+
+					if (type === 'mailto') {
+						const [user, domain] = value.split('@');
+						link.classList.add('rendered-contact-email');
+						link.setAttribute('data-p1', user);
+						link.setAttribute('data-p2', domain);
+					} else {
+						let prefix = '';
+						let rest = value;
+
+						if (value.includes(' ')) {
+							const phoneParts = value.split(' ');
+							prefix = phoneParts.shift();
+							rest = phoneParts.join(' ');
+						} else {
+							const match = value.match(/^(\+\d{1,3})(.*)$/);
+							if (match) {
+								prefix = match[1];
+								rest = match[2];
+							}
+						}
+
+						link.classList.add('rendered-contact-tel');
+						link.setAttribute('data-p1', prefix);
+						link.setAttribute('data-p2', rest);
+					}
 					link.removeAttribute('data-obfuscated-text');
+				} else if (encodedText) {
+					link.textContent = Obfuscator.deobfuscate(encodedText);
 				}
 
 				link.classList.remove('protected-link');
+
 				if (import.meta.env.PROD) {
 					link.removeAttribute('data-enc');
 					link.removeAttribute('data-text-enc');
@@ -285,21 +359,23 @@ export class Obfuscator {
 	/**
 	 * Obfuscates a string.
 	 * @param {string} str - The string to obfuscate.
-	 * @returns {string} the obfuscated string.
+	 * @returns {string} The obfuscated string.
 	 */
 	static obfuscate(str) {
 		if (!str) {
 			return '';
 		}
+
 		try {
-			let output = btoa(
-				encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_match, hexPair) =>
-					String.fromCharCode(Number('0x' + hexPair))
-				)
-			);
+			const key = Obfuscator.#generateKey(4);
+			const cipher = Obfuscator.#xor(encodeURIComponent(str), key);
+			const payload = key + cipher;
+
+			let output = btoa(payload);
 			output = Obfuscator.#reverse(output);
 			output = Obfuscator.#rot13(output);
 			output = btoa(output);
+
 			return output;
 		} catch (e) {
 			console.error('Obfuscation failed:', e);
@@ -310,59 +386,43 @@ export class Obfuscator {
 	/**
 	 * Deobfuscates a string.
 	 * @param {string} str - The string to deobfuscate.
-	 * @returns {string} the deobfuscated string.
+	 * @returns {string} The deobfuscated string.
 	 */
 	static deobfuscate(str) {
 		if (!str) {
 			return '';
 		}
+
 		try {
 			let output = atob(str);
 			output = Obfuscator.#rot13(output);
 			output = Obfuscator.#reverse(output);
 			output = atob(output);
-			output = decodeURIComponent(
-				output
-					.split('')
-					.map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-					.join('')
-			);
-			return output;
+
+			const key = output.substring(0, 4);
+			const cipher = output.substring(4);
+
+			output = Obfuscator.#xor(cipher, key);
+
+			return decodeURIComponent(output);
 		} catch {
-			try {
-				return atob(str);
-			} catch {
-				return str;
-			}
+			return str;
 		}
 	}
 
 	/**
-	 * Obfuscates text unless it appears to be valid Base64, in which case it attempts to decode it.
-	 * Useful for handling user input that may already be obfuscated or encoded.
-	 * @param {string} text - The text to obfuscate.
-	 * @returns {Object} An object containing both the obfuscated and deobfuscated versions of the text.
+	 * Extracts and decodes statically encrypted markdown strings.
+	 * @param {string} input - The raw string from the markdown file.
+	 * @returns {string} The raw, unencrypted string (or the original input if no prefix is found).
 	 */
-	static obfuscateUnlessBase64(text) {
-		const trimmedText = text.trim();
-		let decodedText = '';
-		try {
-			if (Obfuscator.#isBase64(trimmedText)) {
-				const decoded = Obfuscator.deobfuscate(trimmedText);
-				if (decoded !== trimmedText) {
-					decodedText = decoded;
-				} else {
-					text = Obfuscator.obfuscate(text);
-				}
-			} else {
-				decodedText = text;
-				text = Obfuscator.obfuscate(text);
-			}
-		} catch {
-			decodedText = text;
-		}
+	static resolveStorageCipher(input) {
+		const PREFIX = '@@ENC@@';
 
-		return { obfuscated: text, deobfuscated: decodedText };
+		if (input && typeof input === 'string' && input.startsWith(PREFIX)) {
+			const encryptedPayload = input.substring(PREFIX.length);
+			return Obfuscator.deobfuscate(encryptedPayload);
+		}
+		return input;
 	}
 
 	/**
