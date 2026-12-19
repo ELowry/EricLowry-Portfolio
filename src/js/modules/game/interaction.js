@@ -30,6 +30,9 @@ class InteractionController {
 	/** @type {Object<string, Function>} Map of interaction type handlers. */
 	#interactionHandlers;
 
+	/** @type {string|null} Last label emitted to the UI to prevent per-frame event spam. */
+	#lastEmittedLabel = null;
+
 	/**
 	 * Creates an instance of the InteractionController.
 	 */
@@ -104,6 +107,8 @@ class InteractionController {
 	 * Evaluates highlights and labels for interactive objects.
 	 */
 	render() {
+		let nextLabel = null;
+
 		for (const obj of this.activeObjects) {
 			const isHighlighted = obj === this.highlightedObject;
 
@@ -112,12 +117,13 @@ class InteractionController {
 			}
 
 			if (isHighlighted && obj.label) {
-				Events.emit('interaction:label', obj.label);
+				nextLabel = obj.label;
 			}
 		}
 
-		if (!this.highlightedObject) {
-			Events.emit('interaction:label', null);
+		if (nextLabel !== this.#lastEmittedLabel) {
+			this.#lastEmittedLabel = nextLabel;
+			Events.emit('interaction:label', nextLabel);
 		}
 	}
 

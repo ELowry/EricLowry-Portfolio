@@ -7,7 +7,6 @@ export default {
 	positions: {
 		about: { x: 16, y: 0.5 },
 		cv: { x: 14, y: 0.5 },
-		websites: { x: 4, y: 1 },
 		osd: { x: 2, y: 1 },
 		'coaching-business': { x: 6, y: 1 },
 		blog: { x: 18, y: 0.5 },
@@ -34,11 +33,19 @@ export default {
 		},
 		{
 			name: 'Architecture',
-			pos: { x: -10, y: 1 },
+			pos: { x: -26, y: 1 },
 			positions: {
 				architecture: { x: 0, y: 0, doorSpriteType: 'templeDoor' },
 			},
 			props: [{ type: 'architecture', pos: { x: 0, y: 0 }, renderOrder: -2 }],
+		},
+		{
+			name: 'Websites',
+			pos: { x: -10, y: 0.8 },
+			positions: {
+				websites: { x: -2.3, y: 0, doorSpriteType: 'webpageDoor' },
+			},
+			props: [{ type: 'websites', pos: { x: 0, y: 0 }, renderOrder: -2 }],
 		},
 	],
 };

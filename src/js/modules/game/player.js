@@ -42,7 +42,7 @@ export class Player extends AnimatedEntity {
 		super(pos, Engine.LJS.vec2(1, 2.9), 0, Player.SPRITE_RESOLUTION, 0);
 
 		this.shadowType = 'floor';
-		this.shadowBaselineOffset = 0.15;
+		this.shadowBaselineOffset = 0;
 		this.renderOffset = Engine.LJS.vec2(0, Player.RENDER_OFFSET_Y);
 
 		this.moveSpeed = Player.MOVE_SPEED;

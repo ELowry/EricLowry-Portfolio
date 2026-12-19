@@ -82,49 +82,6 @@ export class Obfuscator {
 	}
 
 	/**
-	 * Checks if a string is valid Base64.
-	 * @param {string} string - The string to check.
-	 * @returns {boolean} true if the string is valid Base64, false otherwise.
-	 * @private
-	 */
-	static #isBase64(string) {
-		try {
-			if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(string)) {
-				return true;
-			}
-		} catch {
-			// Invalid base64 string
-		}
-		return false;
-	}
-
-	/**
-	 * Converts characters randomly to hex or decimal HTML entities.  
-	 * Ensures non-Latin1 characters are converted to safely pass through base64 encoding.
-	 * @param {string} text - The text to convert to entities.
-	 * @returns {string} the text converted to entities.
-	 * @private
-	 */
-	static #encodeToEntities(text) {
-		let output = '';
-
-		for (let i = 0; i < text.length; i++) {
-			const charCode = text.charCodeAt(i);
-			const formatChance = Math.random();
-
-			if (charCode > 255 || formatChance < 0.33) {
-				output += `&#${charCode};`;
-			} else if (formatChance < 0.66) {
-				output += `&#x${charCode.toString(16)};`;
-			} else {
-				output += text[i];
-			}
-		}
-
-		return output;
-	}
-
-	/**
 	 * Replaces the epoch token in a string with a base36 compressed timestamp.
 	 * @param {string} str - The string to process.
 	 * @returns {string} the processed string.

@@ -85,7 +85,7 @@ export class UIManager {
 	 * @constant
 	 */
 	static get INTERACTION_FADE_CLEAR_MS() {
-		return 240;
+		return 500;
 	}
 
 	/**
@@ -368,12 +368,18 @@ export class UIManager {
 			if (!text) {
 				this.elements.interactionOverlay.inert = true;
 				this.elements.interactionOverlay.classList.remove('shown');
-				this.interactionOverlayTimeout = setTimeout(() => {
-					if (this.elements.interactionLabelText) {
-						this.elements.interactionLabelText.textContent = '';
-					}
-					this.interactionOverlayTimeout = null;
-				}, UIManager.INTERACTION_FADE_CLEAR_MS);
+
+				if (
+					!this.interactionOverlayTimeout
+					&& this.elements.interactionLabelText.textContent !== ''
+				) {
+					this.interactionOverlayTimeout = setTimeout(() => {
+						if (this.elements.interactionLabelText) {
+							this.elements.interactionLabelText.textContent = '';
+						}
+						this.interactionOverlayTimeout = null;
+					}, UIManager.INTERACTION_FADE_CLEAR_MS);
+				}
 				return;
 			}
 

@@ -92,7 +92,7 @@ export class AnimatedEntity extends WithShadows(Engine.LJS.EngineObject) {
 		}
 
 		const anim = this.animations[activeState];
-		if (!anim) {
+		if (!anim || !anim.frames || anim.frames.length === 0) {
 			return;
 		}
 

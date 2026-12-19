@@ -32,9 +32,6 @@ export default {
 				get offset() {
 					return Engine.LJS.vec2(340, 181);
 				},
-				get renderOffset() {
-					return Engine.LJS.vec2(0, 0);
-				},
 			},
 		},
 	},

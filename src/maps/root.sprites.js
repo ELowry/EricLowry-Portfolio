@@ -58,27 +58,6 @@ export default {
 				},
 			},
 		},
-		templeDoor: {
-			isAnimated: false,
-			get resolution() {
-				return Engine.LJS.vec2(0.1, 0.1);
-			},
-			get offset() {
-				return Engine.LJS.vec2(0, 0);
-			},
-			shadowType: 'none',
-			highlightConfig: {
-				get resolution() {
-					return Engine.LJS.vec2(53, 65);
-				},
-				get offset() {
-					return Engine.LJS.vec2(252, 181);
-				},
-				get renderOffset() {
-					return Engine.LJS.vec2(0, 4.44);
-				},
-			},
-		},
 		sign: {
 			get resolution() {
 				return Engine.LJS.vec2(20, 19);
@@ -222,6 +201,15 @@ export default {
 				return Engine.LJS.vec2(129, 181);
 			},
 		},
+		websites: {
+			isAnimated: false,
+			get resolution() {
+				return Engine.LJS.vec2(128, 72);
+			},
+			get offset() {
+				return Engine.LJS.vec2(333, 57);
+			},
+		},
 		// Doors
 		slidingDouble: {
 			get resolution() {
@@ -248,6 +236,54 @@ export default {
 				},
 				get renderOffset() {
 					return Engine.LJS.vec2(0.05, 3.56);
+				},
+			},
+		},
+		templeDoor: {
+			isAnimated: false,
+			framesClosed: [],
+			get resolution() {
+				return Engine.LJS.vec2(1, 1);
+			},
+			shadowType: 'none',
+			highlightConfig: {
+				get resolution() {
+					return Engine.LJS.vec2(53, 65);
+				},
+				get offset() {
+					return Engine.LJS.vec2(252, 181);
+				},
+				get renderOffset() {
+					return Engine.LJS.vec2(0, 4.4);
+				},
+			},
+		},
+		webpageDoor: {
+			get resolution() {
+				return Engine.LJS.vec2(21, 27);
+			},
+			get offset() {
+				return Engine.LJS.vec2(327, 221);
+			},
+			cols: 5,
+			animDelayOpen: 18,
+			animSpeedOpen: 10,
+			yOffset: 1.5,
+			shadowType: 'none',
+			framesClosed: [],
+			framesOpening: [0, 1, 2, 3, 4],
+			framesOpen: [4],
+			highlightConfig: {
+				drawBehind: true,
+				persistOnOpen: true,
+				get resolution() {
+					return Engine.LJS.vec2(40, 41);
+				},
+				get offset() {
+					return Engine.LJS.vec2(390, 130);
+				},
+				get renderOffset() {
+					return Engine.LJS.vec2(-0.5, 0.5);
 				},
 			},
 		},

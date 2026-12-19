@@ -5,8 +5,10 @@ import { AnimatedEntity } from '../animatedEntity.js';
  * @typedef {Object} DoorHighlightConfig
  * @property {Object} resolution - The pixel dimensions of the highlight frame.
  * @property {Object} [offset=null] - The pixel offset in the spritesheet.
- * @property {Object} [renderSize=null] - The physical size in world units. Defaults to resolution / 10.
+ * @property {Object} [renderSize=null] - The physical size in world units.
  * @property {Object} [renderOffset=null] - The physical offset relative to the door's base position.
+ * @property {boolean} [drawBehind=false] - Whether to render the highlight behind the door sprite.
+ * @property {boolean} [persistOnOpen=false] - Whether to keep rendering the highlight while the door is opening or open.
  */
 
 /**
@@ -128,26 +130,46 @@ export class Door extends AnimatedEntity {
 	}
 
 	/**
+	 * Draws the highlight tile at its configured offset and size.
+	 * @private
+	 * @returns {void}
+	 */
+	#renderHighlight() {
+		const highlightPos = Engine.LJS.vec2(
+			this.pos.x + this.highlightRenderOffset.x,
+			this.pos.y + this.highlightRenderOffset.y
+		);
+
+		Engine.LJS.drawTile(
+			highlightPos,
+			this.highlightRenderSize,
+			this.#highlightTileInfo,
+			this.color,
+			this.angle,
+			this.mirror
+		);
+	}
+
+	/**
 	 * Renders the door and its highlight overlay.
 	 * @returns {void}
 	 */
 	render() {
+		const showHighlight =
+			Boolean(this.#highlightTileInfo)
+			&& (this.isHighlighted
+				|| (Boolean(this.highlightConfig?.persistOnOpen)
+					&& this.currentState !== 'closed'));
+		const drawBehind = Boolean(this.highlightConfig?.drawBehind);
+
+		if (showHighlight && drawBehind) {
+			this.#renderHighlight();
+		}
+
 		super.render();
 
-		if (this.isHighlighted && this.#highlightTileInfo) {
-			const highlightPos = Engine.LJS.vec2(
-				this.pos.x + this.highlightRenderOffset.x,
-				this.pos.y + this.highlightRenderOffset.y
-			);
-
-			Engine.LJS.drawTile(
-				highlightPos,
-				this.highlightRenderSize,
-				this.#highlightTileInfo,
-				this.color,
-				this.angle,
-				this.mirror
-			);
+		if (showHighlight && !drawBehind) {
+			this.#renderHighlight();
 		}
 	}
 

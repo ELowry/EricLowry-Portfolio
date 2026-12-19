@@ -477,11 +477,11 @@ class AppController {
 				this.uiManager.elements.loadingOverlay
 				&& !this.uiManager.elements.loadingOverlay.hidden
 			) {
-				await this.uiManager.hideLoading(false);
+				await this.uiManager.hideLoading(true);
 			}
 		} catch (error) {
 			console.error('Failed to transition game state:', error);
-			this.uiManager.hideLoading(false);
+			this.uiManager.hideLoading(true);
 		}
 	}
 
