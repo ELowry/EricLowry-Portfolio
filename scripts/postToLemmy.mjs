@@ -5,6 +5,13 @@ import * as readline from 'readline/promises';
 import { Log } from './logger.mjs';
 
 /**
+ * @typedef {Object} LemmyCommunity
+ * @property {string} name - The federated community handle (e.g., 'webdev@programming.dev').
+ * @property {number} id - The integer community ID on the target Lemmy instance.
+ * @property {string} [notes=''] - Actionable posting rules or scope constraints for the community.
+ */
+
+/**
  * Handles the interactive synchronization of blog posts to Lemmy communities.
  */
 class LemmySynchronizer {
@@ -20,91 +27,195 @@ class LemmySynchronizer {
 	 */
 	#isDryRun = false;
 
-	/**
-	 * Initializes the LemmySynchronizer.
-	 */
 	constructor() {
 		this.#readlineInterface = readline.createInterface({ input, output });
 		this.#isDryRun = process.argv.includes('--dry-run');
 	}
 
 	/**
-	 * @constant
 	 * @returns {string} The path to the blog index JSON file.
+	 * @constant
 	 */
 	static get BLOG_INDEX_FILE() {
 		return 'public/content/blog-index.json';
 	}
 
 	/**
-	 * @constant
 	 * @returns {string} The path to the sync history file.
+	 * @constant
 	 */
 	static get HISTORY_FILE() {
 		return 'lemmy-history.json';
 	}
 
 	/**
-	 * @constant
 	 * @returns {string} The website's production base URL.
+	 * @constant
 	 */
 	static get BASE_URL() {
 		return 'https://eric-lowry.com';
 	}
 
 	/**
-	 * @constant
 	 * @returns {string} The API endpoint URL to create a post on Lemmy.
+	 * @constant
 	 */
 	static get LEMMY_API_URL() {
 		return 'https://lemmy.zip/api/v3/post';
 	}
 
 	/**
+	 * @returns {Object<string, Array<LemmyCommunity>>} Configured Lemmy community mappings grouped by language code.
 	 * @constant
-	 * @returns {Object<string, Array<{name: string, id: number}>>} Configured Lemmy community mappings grouped by language code.
 	 */
 	static get COMMUNITIES() {
 		return {
 			en_US: [
-				{ name: 'blogging@programming.dev', id: 268897 },
-				{ name: 'blogs@lemmy.ml', id: 963583 },
-				{ name: 'webdev@programming.dev', id: 2714 },
-				{ name: 'webdev@lemmy.world', id: 1019480 },
-				{ name: 'programming@beehaw.org', id: 52 },
-				{ name: 'technology@beehaw.org', id: 14 },
-				{ name: 'frontend@lemmy.ml', id: 30333 },
-				{ name: 'javascript@programming.dev', id: 4799 },
-				{ name: 'javascript@lemmy.ml', id: 12702 },
-				{ name: 'markdown@lemmy.ca', id: 396962 },
-				{ name: 'markdown@piefed.social', id: 1845477 },
-				{ name: 'css@programming.dev', id: 4804 },
-				{ name: 'css@css@lemmy.ml', id: 1030061 },
-				{ name: 'obsidian@sh.itjust.works', id: 23337 },
-				{ name: 'obsidianmd@lemmy.world', id: 570 },
-				{ name: 'opensource@programming.dev', id: 190437 },
-				{ name: 'opensourcegames@lemmy.ml', id: 14192 },
-				{ name: 'opensource@lemmy.ml', id: 19 },
-				{ name: 'foss@beehaw.org', id: 8 },
-				{ name: 'foss_gaming@lemmy.world', id: 1762 },
-				{ name: 'gamedev@programming.dev', id: 4449 },
-				{ name: 'gamedev@lemmy.blahaj.zone', id: 3038 },
-				{ name: 'gamedev@lemmy.ml', id: 36172 },
-				{ name: 'tabletop@beehaw.org', id: 23227 },
+				{
+					name: 'blogging@programming.dev',
+					id: 268897,
+					notes: 'CS or general personal blogs welcome; limit self-promo to 1–2x/week.',
+				},
+				{
+					name: 'blogs@lemmy.ml',
+					id: 963583,
+					notes: 'Specifically for submitting links to your own blog.',
+				},
+				{
+					name: 'webdev@programming.dev',
+					id: 2714,
+					notes: 'Web dev only; crossposting encouraged; append [YYYY] to title if >2 years old.',
+				},
+				{
+					name: 'webdev@lemmy.world',
+					id: 1019480,
+				},
+				{
+					name: 'programming@beehaw.org',
+					id: 52,
+					notes: 'Programming and coding topics.',
+				},
+				{
+					name: 'technology@beehaw.org',
+					id: 14,
+					notes: 'Tech news, innovations, challenges, and tech/society intersections (not pure devblogs).',
+				},
+				{
+					name: 'frontend@lemmy.ml',
+					id: 30333,
+					notes: 'Frontend web development resources and discussion.',
+				},
+				{
+					name: 'javascript@programming.dev',
+					id: 4799,
+				},
+				{
+					name: 'javascript@lemmy.ml',
+					id: 12702,
+					notes: 'JS, ECMAScript, and JS runtimes/programs (e.g., Node.js).',
+				},
+				{
+					name: 'markdown@lemmy.ca',
+					id: 396962,
+					notes: 'Markdown flavors, utilities, editors, and converters.',
+				},
+				{
+					name: 'markdown@piefed.social',
+					id: 1845477,
+					notes: 'Markdown editors, CMSs, static site generators, viewers, and general Markdown.',
+				},
+				{
+					name: 'css@programming.dev',
+					id: 4804,
+				},
+				{
+					name: 'css@lemmy.ml',
+					id: 1030061,
+				},
+				{
+					name: 'obsidian@sh.itjust.works',
+					id: 23337,
+				},
+				{
+					name: 'obsidianmd@lemmy.world',
+					id: 570,
+				},
+				{
+					name: 'opensource@programming.dev',
+					id: 190437,
+					notes: 'Open-source software news, knowledge, and discussion.',
+				},
+				{
+					name: 'opensourcegames@lemmy.ml',
+					id: 14192,
+					notes: 'FOSS/libre games only (avoid for proprietary portfolio/game posts).',
+				},
+				{
+					name: 'opensource@lemmy.ml',
+					id: 19,
+					notes: 'Must be relevant to open-source software/ideology.',
+				},
+				{
+					name: 'foss@beehaw.org',
+					id: 8,
+					notes: 'Strictly free and open-source software.',
+				},
+				{
+					name: 'foss_gaming@lemmy.world',
+					id: 1762,
+					notes: 'STRICT: 100% libre code + libre media games only; NO blogspam (link direct to source).',
+				},
+				{
+					name: 'gamedev@programming.dev',
+					id: 4449,
+				},
+				{
+					name: 'gamedev@lemmy.blahaj.zone',
+					id: 3038,
+					notes: 'Self-promo/devlogs welcome; if you posted recently, update previous post instead of re-posting.',
+				},
+				{
+					name: 'gamedev@lemmy.ml',
+					id: 36172,
+				},
+				{
+					name: 'tabletop@beehaw.org',
+					id: 23227,
+					notes: 'Tabletop RPGs and board games only.',
+				},
 			],
 			fr_FR: [
-				{ name: 'technologie@jlai.lu', id: 70243 },
-				{ name: 'opensource@jlai.lu', id: 191103 },
-				{ name: 'forumlibre@jlai.lu', id: 108354 },
-				{ name: 'france@jlai.lu', id: 6678 },
-				{ name: 'interessant@jlai.lu', id: 437540 },
+				{
+					name: 'technologie@jlai.lu',
+					id: 70243,
+					notes: 'FR only; code/project sharing welcome; NO commercial intent/proprietary software promo; no AI slop.',
+				},
+				{
+					name: 'opensource@jlai.lu',
+					id: 191103,
+				},
+				{
+					name: 'forumlibre@jlai.lu',
+					id: 108354,
+					notes: 'Casual/positive daily life, TIL, personal projects & illustrations; avoid politics/negativity.',
+				},
+				{
+					name: 'france@jlai.lu',
+					id: 6678,
+					notes: 'Must relate to France or French people (multilingual posts allowed; avoid paywalls/spam).',
+				},
+				{
+					name: 'interessant@jlai.lu',
+					id: 437540,
+					notes: 'Science, history, TIL/curiosities (NO news). EN links allowed, but set post language to FR.',
+				},
 			],
 		};
 	}
 
 	/**
 	 * Initializes and runs the interactive synchronization process.
-	 * @returns {Promise<void>}
+	 * @returns {Promise<void>} Resolves when all pending posts have been processed.
 	 */
 	async init() {
 		try {
@@ -135,7 +246,6 @@ class LemmySynchronizer {
 
 			if (newPosts.length === 0) {
 				Log.info('\nNo new posts to sync to Lemmy.\n');
-				this.#readlineInterface.close();
 				return;
 			}
 
@@ -143,19 +253,42 @@ class LemmySynchronizer {
 				await this.#processPost(post, history);
 			}
 
-			this.#readlineInterface.close();
 			Log.success('\nSynchronization session complete.\n');
 		} finally {
-			// This guarantees readline closes, preventing the Windows crash
+			// Guarantees readline closes, preventing the Windows terminal crash
 			this.#readlineInterface.close();
 		}
 	}
 
 	/**
+	 * Formats and prints the numbered list of communities with any posting notes dimmed alongside each entry.
+	 * @param {Array<LemmyCommunity>} communities - The list of communities for the post's language.
+	 * @private
+	 */
+	#printCommunities(communities) {
+		const maxIndexWidth = String(communities.length).length;
+		const maxNameWidth = communities.reduce((max, community) => {
+			return Math.max(max, community.name.length);
+		}, 0);
+
+		communities.forEach((community, index) => {
+			const numberLabel = `${String(index + 1).padStart(maxIndexWidth, ' ')}.`;
+			if (community.notes) {
+				const paddedName = community.name.padEnd(maxNameWidth, ' ');
+				console.log(`${numberLabel} ${paddedName}  \x1b[90m— ${community.notes}\x1b[0m`);
+			} else {
+				console.log(`${numberLabel} ${community.name}`);
+			}
+		});
+
+		Log.info(`${'0'.padStart(maxIndexWidth, ' ')}. Skip this post completely`);
+	}
+
+	/**
 	 * Processes a single post for interactive terminal posting.
-	 * @param {Object} post The blog post object containing title, date, and language.
-	 * @param {Array<string>} history The history array of previously posted dates.
-	 * @returns {Promise<void>}
+	 * @param {Object} post - The blog post object containing title, date, and language.
+	 * @param {Array<string>} history - The history array of previously posted dates.
+	 * @returns {Promise<void>} Resolves when the post is published or skipped.
 	 * @private
 	 */
 	async #processPost(post, history) {
@@ -170,10 +303,7 @@ class LemmySynchronizer {
 			return;
 		}
 
-		availableCommunities.forEach((community, index) => {
-			console.log(`${index + 1}. ${community.name}`);
-		});
-		Log.info('0. Skip this post completely');
+		this.#printCommunities(availableCommunities);
 
 		const primaryInput = await this.#readlineInterface.question(
 			`\nSelect PRIMARY community (0-${availableCommunities.length}, or #<id> for custom ID): `
@@ -210,8 +340,8 @@ class LemmySynchronizer {
 		const crossCommunities = [];
 		const seenIds = new Set([primaryCommunity.id]);
 
-		crossInput.split(',').forEach((string) => {
-			const trimmed = string.trim();
+		crossInput.split(',').forEach((entry) => {
+			const trimmed = entry.trim();
 			let community = null;
 
 			if (trimmed.startsWith('#')) {
@@ -283,19 +413,16 @@ class LemmySynchronizer {
 
 	/**
 	 * Fetches the correct language ID from the Lemmy instance based on the post language code.
-	 * @param {string} langCode The blog language code (e.g., 'en_US', 'fr_FR').
+	 * @param {string} langCode - The blog language code (e.g., 'en_US', 'fr_FR').
 	 * @returns {Promise<number|null>} The Lemmy language integer ID, or null if not found.
 	 * @private
 	 */
 	async #getLanguageId(langCode) {
-		// Lemmy uses short codes like 'en' or 'fr', so we strip the country code ('_US')
 		const shortCode = langCode.split('_')[0];
 
 		try {
 			const response = await fetch('https://lemmy.zip/api/v3/site');
 			const data = await response.json();
-
-			// Search the API response for the matching language code
 			const langMatch = data.all_languages.find((lang) => lang.code === shortCode);
 
 			return langMatch ? langMatch.id : null;
@@ -306,18 +433,17 @@ class LemmySynchronizer {
 	}
 
 	/**
-	 * Reads multi-line input from the terminal until an empty line is entered.
-	 * @param {string} promptText The text to display to the user.
+	 * Reads multi-line input from the terminal until EOF is entered on its own line.
+	 * @param {string} promptText - The text to display to the user.
 	 * @returns {Promise<string>} The multi-line user input value.
 	 * @private
 	 */
 	#readMultiLine(promptText) {
 		return new Promise((resolve) => {
 			console.log(promptText);
-			let lines = [];
+			const lines = [];
 
 			const onLine = (line) => {
-				// Stop listening only when the user types EOF on a new line
 				if (line.trim() === 'EOF') {
 					this.#readlineInterface.removeListener('line', onLine);
 					resolve(lines.join('\n'));
@@ -345,7 +471,7 @@ class LemmySynchronizer {
 
 	/**
 	 * Saves the history array safely back to the file system.
-	 * @param {Array<string>} history The updated history array to save.
+	 * @param {Array<string>} history - The updated history array to save.
 	 * @private
 	 */
 	#saveHistory(history) {
@@ -365,7 +491,7 @@ class LemmySynchronizer {
 	 * @param {string} title - The post title.
 	 * @param {string} url - The URL of the blog post.
 	 * @param {string} bodyText - The markdown body text for the post.
-	 * @param {string} languageId - The language ID for the post.
+	 * @param {number|null} languageId - The language ID for the post.
 	 * @param {string} customThumbnail - The URL for the custom thumbnail.
 	 * @returns {Promise<Object>} The API response payload.
 	 * @private
@@ -417,8 +543,8 @@ class LemmySynchronizer {
 
 	/**
 	 * Pauses script execution for a specified duration to prevent API rate limiting.
-	 * @param {number} milliseconds The time to sleep in milliseconds.
-	 * @returns {Promise<void>}
+	 * @param {number} milliseconds - The time to sleep in milliseconds.
+	 * @returns {Promise<void>} Resolves after the specified delay.
 	 * @private
 	 */
 	#sleep(milliseconds) {
