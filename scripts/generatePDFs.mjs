@@ -7,13 +7,15 @@ import path from 'path';
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
 
+import { escapeHtml } from '../src/js/modules/core/sharedUtils.js';
 import { injectIntoMain } from './buildUtils.mjs';
 import { Log } from './logger.mjs';
 
+/** @typedef {import('puppeteer-core').Browser} Browser */
+/** @typedef {typeof import('../src/js/modules/markdown/obfuscator.js').Obfuscator} ObfuscatorType */
+
 /**
- * Generates PDF files from markdown files located in the print directory.
- * Configures marked.js natively to avoid loading unused frontend application logic into Node,
- * and scrambles contact info against PDF scrapers using DOM fragmentation and zero-width characters.
+ * Generates PDF files from markdown files located in the print directory. Configures marked.js natively to avoid loading unused frontend application logic into Node, and scrambles contact info against PDF scrapers using DOM fragmentation and zero-width characters.
  */
 class PdfGenerator {
 	/**
@@ -41,32 +43,49 @@ class PdfGenerator {
 	}
 
 	/**
-	 * Decodes obfuscated payloads, parses HTML entities into raw characters, and injects the epoch token.
-	 * @param {string} encodedText - The obfuscated Base64/ROT13 payload.
-	 * @param {Object} ObfuscatorClass - The frontend Obfuscator class imported via SSR.
-	 * @returns {string} The fully decoded, plain-text string.
+	 * Decodes storage-encrypted payloads, parses numeric HTML entities into raw characters, and injects the epoch token.
+	 * @param {string} encodedText - The raw or `@@ENC@@`-prefixed payload extracted from markdown.
+	 * @param {ObfuscatorType} obfuscator - The frontend Obfuscator class imported via SSR.
+	 * @returns {string} The decoded plain-text string.
 	 * @private
 	 */
-	static #decodeEntitiesAndEpoch(encodedText, ObfuscatorClass) {
-		let decoded = ObfuscatorClass.deobfuscate(encodedText);
+	static #decodeEntitiesAndEpoch(encodedText, obfuscator) {
+		if (!encodedText) {
+			return '';
+		}
+
+		const cleanText = encodedText
+			.replace(/^(?:&#8203;|\u200B)+|(?:&#8203;|\u200B)+$/g, '')
+			.trim();
+
+		let decoded = obfuscator.resolveStorageCipher(cleanText);
 
 		decoded = decoded
-			.replace(/&#(\d+);/g, (_match, num) => String.fromCharCode(num))
-			.replace(/&#x([0-9a-f]+);/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
+			.replace(/&#(\d+);/g, (_match, decimal) => {
+				return String.fromCodePoint(parseInt(decimal, 10));
+			})
+			.replace(/&#x([0-9a-f]+);/gi, (_match, hex) => {
+				return String.fromCodePoint(parseInt(hex, 16));
+			});
 
-		return decoded.includes(ObfuscatorClass.EPOCH_TOKEN)
-			? decoded.split(ObfuscatorClass.EPOCH_TOKEN).join(Date.now().toString(36))
-			: decoded;
+		if (decoded.includes(obfuscator.EPOCH_TOKEN)) {
+			return decoded.split(obfuscator.EPOCH_TOKEN).join(Date.now().toString(36));
+		}
+
+		return decoded;
 	}
 
 	/**
-	 * Scrambles text by injecting zero-width characters and fragmenting the string
-	 * into randomized inline DOM elements. This prevents scrapers from reading a continuous string.
-	 * @param {string} text - The text to scramble.
+	 * Scrambles text by injecting zero-width characters and fragmenting the string into randomized inline DOM elements so scrapers cannot read a continuous string.
+	 * @param {string} text - The plain-text string to scramble.
 	 * @returns {string} The scrambled HTML string.
 	 * @private
 	 */
 	static #scrambleTextForPdf(text) {
+		if (!text) {
+			return '';
+		}
+
 		const wrappers = [
 			(chunk) => {
 				return `<span>${chunk}</span>`;
@@ -78,20 +97,25 @@ class PdfGenerator {
 				return `<em class="obf-part">${chunk}</em>`;
 			},
 			(chunk) => {
-				return `<b class="obf-part">${chunk}</b>`;
+				return `<b class="obf-part">${chunk}</i>`.replace('</i>', '</b>');
 			},
 			(chunk) => {
 				return `<strong class="obf-part">${chunk}</strong>`;
 			},
 		];
 
+		const characters = Array.from(text);
 		let scrambledHtml = '';
 		let currentIndex = 0;
 
-		while (currentIndex < text.length) {
+		while (currentIndex < characters.length) {
 			const chunkSize = Math.floor(Math.random() * 5) + 1;
-			const chunk = text.substring(currentIndex, currentIndex + chunkSize);
-			const spacedChunk = chunk.split('').join('\u200B\u200C\u200D');
+			const chunkChars = characters
+				.slice(currentIndex, currentIndex + chunkSize)
+				.map((character) => {
+					return escapeHtml(character);
+				});
+			const spacedChunk = chunkChars.join('\u200B\u200C\u200D');
 			const randomWrapper = wrappers[Math.floor(Math.random() * wrappers.length)];
 
 			scrambledHtml += randomWrapper(spacedChunk);
@@ -102,12 +126,11 @@ class PdfGenerator {
 	}
 
 	/**
-	 * Instantiates the necessary marked extensions directly, and overrides
-	 * specific renderers to apply text scrambling for PDF-level obfuscation.
-	 * @param {Object} Obfuscator - The frontend Obfuscator class.
+	 * Instantiates the necessary marked extensions directly and overrides specific renderers to apply text scrambling for PDF-level obfuscation.
+	 * @param {ObfuscatorType} obfuscator - The frontend Obfuscator class.
 	 * @private
 	 */
-	static #setupMarkedForPdf(Obfuscator) {
+	static #setupMarkedForPdf(obfuscator) {
 		marked.use(gfmHeadingId({ prefix: '_' }));
 
 		const markedAlert = markedAlertModule.default || markedAlertModule.markedAlert;
@@ -156,28 +179,42 @@ class PdfGenerator {
 		marked.use({
 			extensions: [
 				{
-					name: 'obfuscator',
+					name: obfuscator.EXTENSION_NAME,
 					level: 'inline',
-					start(src) {
-						return src.match(/(?:&#8203;|\u200B)/)?.index;
+					/**
+					 * Finds the starting index of the next zero-width obfuscation delimiter.
+					 * @param {string} source - The markdown source string to scan.
+					 * @returns {number|undefined} The starting index if found, otherwise undefined.
+					 */
+					start(source) {
+						return source.match(/(?:&#8203;|\u200B)/)?.index;
 					},
-					tokenizer(src) {
+					/**
+					 * Tokenizes text bounded by zero-width space delimiters.
+					 * @param {string} source - The markdown source slice starting at the delimiter.
+					 * @returns {Object|undefined} The parsed token object if matched, otherwise undefined.
+					 */
+					tokenizer(source) {
 						const rule = /^(?:&#8203;|\u200B)(.*?)(?:&#8203;|\u200B)/;
-						const match = rule.exec(src);
+						const match = rule.exec(source);
 
 						if (match) {
 							return {
-								type: 'obfuscator',
+								type: obfuscator.EXTENSION_NAME,
 								raw: match[0],
 								text: match[1],
 							};
 						}
 					},
+					/**
+					 * Decodes and scrambles the obfuscated token into fragmented HTML for PDF rendering.
+					 * @param {Object} token - The matched obfuscator token.
+					 * @returns {string} The scrambled HTML output.
+					 */
 					renderer(token) {
-						const cleanText = token.text.trim();
 						const decodedText = PdfGenerator.#decodeEntitiesAndEpoch(
-							cleanText,
-							Obfuscator
+							token.text,
+							obfuscator
 						);
 
 						return PdfGenerator.#scrambleTextForPdf(decodedText);
@@ -185,19 +222,25 @@ class PdfGenerator {
 				},
 			],
 			renderer: {
+				/**
+				 * Intercepts mailto and tel links to decode storage ciphers and scramble contact text for PDF output.
+				 * @param {Object} token - The marked link token.
+				 * @returns {string|boolean} The scrambled HTML string for contact links, or false to use the default renderer.
+				 */
 				link(token) {
 					const { href, text } = token;
 
-					if (href) {
-						if (href.startsWith('mailto:') || href.startsWith('tel:')) {
-							const cleanText = text.replace(/<[^>]*>?/gm, '');
-							const decodedText = PdfGenerator.#decodeEntitiesAndEpoch(
-								cleanText,
-								Obfuscator
-							);
+					if (href && (href.startsWith('mailto:') || href.startsWith('tel:'))) {
+						const rawTarget =
+							text && text.trim()
+								? text.replace(/<[^>]*>?/gm, '')
+								: href.replace(/^(?:mailto|tel):/i, '');
+						const decodedText = PdfGenerator.#decodeEntitiesAndEpoch(
+							rawTarget,
+							obfuscator
+						);
 
-							return PdfGenerator.#scrambleTextForPdf(decodedText);
-						}
+						return PdfGenerator.#scrambleTextForPdf(decodedText);
 					}
 
 					return false;
@@ -243,8 +286,8 @@ class PdfGenerator {
 	 * @param {string} lang - The language code.
 	 * @param {string} filename - The markdown filename.
 	 * @param {string} baseHtml - The raw HTML template string.
-	 * @param {import('puppeteer-core').Browser} browser - The active Puppeteer browser instance.
-	 * @returns {Promise<void>}
+	 * @param {Browser} browser - The active Puppeteer browser instance.
+	 * @returns {Promise<void>} Resolves when the PDF file has been written and temporary files cleaned up.
 	 * @private
 	 */
 	static async #processFile(lang, filename, baseHtml, browser) {
@@ -288,7 +331,7 @@ class PdfGenerator {
 
 	/**
 	 * Executes the PDF generation sequence across all localized print directories.
-	 * @returns {Promise<void>}
+	 * @returns {Promise<void>} Resolves when all localized PDFs have been generated and servers closed.
 	 */
 	static async run() {
 		Log.info('\nStarting local Vite server for PDF rendering...');
